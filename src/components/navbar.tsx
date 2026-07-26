@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BoardMenu } from "@/components/board-menu";
 import { BoardSettings } from "@/components/board-settings";
 import { usePersistence, runSync } from "@/services/runtime";
+import type { BoardMeta } from "@/services/persistence";
 
 /**
  * Top navbar for the board.
@@ -12,7 +13,15 @@ import { usePersistence, runSync } from "@/services/runtime";
  * The bar floats above the canvas (pointer-events auto only on its interactive
  * children) so the empty canvas below stays pannable in the gaps.
  */
-export function Navbar({ boardId }: { boardId: string | null }) {
+type BoardMetaPatch = Partial<Omit<BoardMeta, "id" | "createdAt">>;
+
+export function Navbar({
+  boardId,
+  onBoardMetaChange,
+}: {
+  boardId: string | null;
+  onBoardMetaChange: (patch: BoardMetaPatch) => void;
+}) {
   const persistence = usePersistence();
   const [title, setTitle] = useState(() => {
     if (!boardId) return "Untitled board";
@@ -25,7 +34,7 @@ export function Navbar({ boardId }: { boardId: string | null }) {
 
   const onTitleChange = (next: string) => {
     setTitle(next);
-    if (boardId) runSync(persistence.patchBoardMeta(boardId, { title: next }));
+    if (boardId) onBoardMetaChange({ title: next });
   };
 
   return (
@@ -52,7 +61,7 @@ export function Navbar({ boardId }: { boardId: string | null }) {
 
       {/* Right: settings */}
       <div className="ml-auto" style={{ pointerEvents: "auto" }}>
-        <BoardSettings />
+        <BoardSettings boardId={boardId} onBoardMetaChange={onBoardMetaChange} />
       </div>
     </header>
   );

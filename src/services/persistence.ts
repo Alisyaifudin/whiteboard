@@ -23,9 +23,6 @@ export interface Prefs {
   theme: "light" | "dark";
   textSize: "small" | "medium" | "large" | "xlarge";
   enhanceInk: boolean;
-  gridPattern: "dots" | "lines" | "cross" | "none";
-  /** Canvas background color (hex). Default: light neutral surface. */
-  boardColor: string;
 }
 
 export interface Camera {
@@ -40,8 +37,15 @@ export interface BoardSummary {
   updatedAt: number;
 }
 
+/** Background grid pattern (per-board document property). */
+export type GridPattern = "dots" | "lines" | "cross" | "none";
+
 export interface BoardMeta extends BoardSummary {
   camera: Camera;
+  /** Canvas background color (hex). Defaults to DEFAULT_BOARD_COLOR. */
+  boardColor: string;
+  /** Background grid pattern. Defaults to "dots". */
+  gridPattern: GridPattern;
 }
 
 export interface Shape {
@@ -53,11 +57,25 @@ export const DEFAULT_PREFS: Prefs = {
   theme: "light",
   textSize: "medium",
   enhanceInk: false,
-  gridPattern: "dots",
-  boardColor: "#f3f5f7",
 };
 
 export const DEFAULT_CAMERA: Camera = { pan: { x: 0, y: 0 }, scale: 1 };
+
+/** Default board background color (soft light neutral surface). */
+export const DEFAULT_BOARD_COLOR = "#f3f5f7";
+
+/** Default board background grid pattern. */
+export const DEFAULT_GRID_PATTERN: GridPattern = "dots";
+
+/** Fill any missing board-level fields with defaults so boards persisted
+ *  before `boardColor`/`gridPattern` existed upgrade silently. */
+export function normalizeBoardMeta(meta: BoardMeta): BoardMeta {
+  return {
+    ...meta,
+    boardColor: meta.boardColor ?? DEFAULT_BOARD_COLOR,
+    gridPattern: meta.gridPattern ?? DEFAULT_GRID_PATTERN,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -202,16 +220,23 @@ export const PersistenceLive = Layer.effect(
         Effect.sync(() => {
           const meta = readJSON<BoardMeta | null>(env, K.boardMeta(id), null);
           if (!meta) throw new BoardNotFoundError(id);
-          return meta;
+          return normalizeBoardMeta(meta);
         }),
 
       createBoard: (title = "Untitled board") =>
         Effect.sync(() => {
           if (!env.available) throw new StorageUnavailableError("localStorage not available");
-          // nanoid imported lazily-free inline id to keep service self-contained
           const id = __makeId();
           const now = Date.now();
-          const meta: BoardMeta = { id, title, createdAt: now, updatedAt: now, camera: DEFAULT_CAMERA };
+          const meta: BoardMeta = {
+            id,
+            title,
+            createdAt: now,
+            updatedAt: now,
+            camera: DEFAULT_CAMERA,
+            boardColor: DEFAULT_BOARD_COLOR,
+            gridPattern: DEFAULT_GRID_PATTERN,
+          };
           writeJSON(env, K.boardMeta(id), meta);
           upsertBoardIndex(meta);
           return meta;
@@ -301,12 +326,20 @@ export function makeTestPersistence(state = makeTestState()): { service: Persist
     loadBoardMeta: (id) => Effect.sync(() => {
       const meta = state.meta[id];
       if (!meta) throw new BoardNotFoundError(id);
-      return meta;
+      return normalizeBoardMeta(meta);
     }),
     createBoard: (title = "Untitled board") => Effect.sync(() => {
       const id = __makeId();
       const now = Date.now();
-      const meta: BoardMeta = { id, title, createdAt: now, updatedAt: now, camera: DEFAULT_CAMERA };
+      const meta: BoardMeta = {
+        id,
+        title,
+        createdAt: now,
+        updatedAt: now,
+        camera: DEFAULT_CAMERA,
+        boardColor: DEFAULT_BOARD_COLOR,
+        gridPattern: DEFAULT_GRID_PATTERN,
+      };
       state.meta[id] = meta;
       upsertBoardIndex(meta);
       return meta;

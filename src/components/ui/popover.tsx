@@ -19,13 +19,15 @@ PopoverTrigger.displayName = "PopoverTrigger";
 export const PopoverContent = forwardRef<
   HTMLDivElement,
   ComponentPropsWithoutRef<typeof PopoverPrimitive.Popup> & {
+    /** Which side of the trigger to anchor to. */
+    side?: "top" | "bottom" | "left" | "right" | "inline-end" | "inline-start";
     sideOffset?: number;
     align?: "start" | "center" | "end";
   }
 >(
-  ({ className, sideOffset = 6, align, ...props }, ref) => (
+  ({ className, sideOffset = 6, side, align, ...props }, ref) => (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner sideOffset={sideOffset} align={align}>
+      <PopoverPrimitive.Positioner sideOffset={sideOffset} side={side} align={align}>
         <PopoverPrimitive.Popup
           ref={ref}
           className={cn(

@@ -1,6 +1,14 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { Context, Effect } from "effect";
-import { Persistence, PersistenceTest, makeTestPersistence, makeTestState, DEFAULT_PREFS } from "../persistence";
+import {
+  Persistence,
+  PersistenceTest,
+  makeTestPersistence,
+  makeTestState,
+  DEFAULT_PREFS,
+  DEFAULT_BOARD_COLOR,
+  DEFAULT_GRID_PATTERN,
+} from "../persistence";
 import { makeRuntime } from "../runtime";
 
 describe("persistence (test layer, direct service)", () => {
@@ -21,10 +29,10 @@ describe("persistence (test layer, direct service)", () => {
     it("merges partial updates onto existing prefs", async () => {
       await Effect.runPromise(svc.savePrefs({ enhanceInk: true }));
       expect((await Effect.runPromise(svc.loadPrefs)).enhanceInk).toBe(true);
-      expect((await Effect.runPromise(svc.loadPrefs)).gridPattern).toBe(DEFAULT_PREFS.gridPattern);
+      expect((await Effect.runPromise(svc.loadPrefs)).theme).toBe(DEFAULT_PREFS.theme);
 
-      await Effect.runPromise(svc.savePrefs({ gridPattern: "lines" }));
-      expect((await Effect.runPromise(svc.loadPrefs)).gridPattern).toBe("lines");
+      await Effect.runPromise(svc.savePrefs({ theme: "dark" }));
+      expect((await Effect.runPromise(svc.loadPrefs)).theme).toBe("dark");
       expect((await Effect.runPromise(svc.loadPrefs)).enhanceInk).toBe(true);
     });
   });
@@ -57,6 +65,34 @@ describe("persistence (test layer, direct service)", () => {
       const b = await Effect.runPromise(svc.createBoard());
       await Effect.runPromise(svc.saveBoardMeta({ ...b, camera: { pan: { x: 10, y: 20 }, scale: 2 } }));
       expect((await Effect.runPromise(svc.loadBoardMeta(b.id))).camera).toEqual({ pan: { x: 10, y: 20 }, scale: 2 });
+    });
+
+    it("new boards get default boardColor + gridPattern", async () => {
+      const b = await Effect.runPromise(svc.createBoard());
+      expect(b.boardColor).toBe(DEFAULT_BOARD_COLOR);
+      expect(b.gridPattern).toBe(DEFAULT_GRID_PATTERN);
+    });
+
+    it("patches boardColor + gridPattern per board", async () => {
+      const b = await Effect.runPromise(svc.createBoard());
+      const next = await Effect.runPromise(svc.patchBoardMeta(b.id, { boardColor: "#000000", gridPattern: "lines" }));
+      expect(next.boardColor).toBe("#000000");
+      expect(next.gridPattern).toBe("lines");
+      const reloaded = await Effect.runPromise(svc.loadBoardMeta(b.id));
+      expect(reloaded.boardColor).toBe("#000000");
+      expect(reloaded.gridPattern).toBe("lines");
+    });
+
+    it("upgrades old meta missing boardColor/gridPattern to defaults", async () => {
+      // Simulate a board persisted before the format-background fields existed.
+      const b = await Effect.runPromise(svc.createBoard());
+      const legacy = { ...b } as unknown as Partial<typeof b>;
+      delete legacy.boardColor;
+      delete legacy.gridPattern;
+      await Effect.runPromise(svc.saveBoardMeta(legacy as typeof b));
+      const reloaded = await Effect.runPromise(svc.loadBoardMeta(b.id));
+      expect(reloaded.boardColor).toBe(DEFAULT_BOARD_COLOR);
+      expect(reloaded.gridPattern).toBe(DEFAULT_GRID_PATTERN);
     });
 
     it("fails with BoardNotFoundError for a missing id", async () => {

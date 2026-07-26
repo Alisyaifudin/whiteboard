@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Stage, Layer, Rect, Line } from "react-konva";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Stage, Layer, Rect, Shape } from "react-konva";
 import type Konva from "konva";
 import { Navbar } from "./components/navbar";
 import { usePersistence, runSync } from "@/services/runtime";
 import { useTheme } from "./services/use-theme";
-import { type Persistence } from "./services/persistence";
+import { type Persistence, type BoardMeta, DEFAULT_BOARD_COLOR, DEFAULT_GRID_PATTERN } from "./services/persistence";
 
 /**
  * Minimal infinite canvas MVP (Plan A, milestone 2): pan + zoom.
@@ -29,6 +29,64 @@ const GRID_STEP = 40; // world units between grid lines
 
 const MIN_SCALE = 0.2; // 20%
 const MAX_SCALE = 3.0; // 300%
+
+/** Grid mark color: a soft contrast against the board color so dots/lines stay
+ *  visible on light or dark backgrounds without a hard switch.
+ *  We pick a translucent black or white depending on board luminance. */
+function gridColorFor(boardColor: string): string {
+  // Parse #rgb / #rrggbb quickly; fall back to a neutral grey.
+  let hex = boardColor.trim();
+  if (hex.startsWith("#")) hex = hex.slice(1);
+  if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+  const n = parseInt(hex, 16);
+  if (!Number.isFinite(n)) return "rgba(0,0,0,0.08)";
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  // Relative luminance (sRGB approximation) → contrast color.
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // Dark boards get a stronger white so the pattern stays readable on pure
+  // black; light boards get a softer black to avoid harsh grids.
+  return lum > 0.5 ? "rgba(0,0,0,0.10)" : "rgba(255,255,255,0.22)";
+}
+
+/** Draw the windowed grid for the given pattern into a single Konva canvas path.
+ *  Drawing everything in one `sceneFunc` keeps it to one canvas state regardless
+ *  of how many marks are visible (vs N individual Konva.Line/Circle nodes). */
+function drawGrid(
+  ctx: Konva.Context,
+  pattern: "dots" | "lines" | "cross" | "none",
+  x0: number, y0: number, x1: number, y1: number,
+  color: string, worldStrokeW: number,
+) {
+  if (pattern === "none") return;
+  ctx.beginPath();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = worldStrokeW;
+
+  if (pattern === "lines") {
+    for (let x = x0; x <= x1; x += GRID_STEP) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+    for (let y = y0; y <= y1; y += GRID_STEP) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+    ctx.stroke();
+  } else if (pattern === "dots") {
+    // ~1.5px on screen, regardless of zoom (worldStrokeW = 1/scale).
+    const r = worldStrokeW * 1.5;
+    for (let x = x0; x <= x1; x += GRID_STEP) {
+      for (let y = y0; y <= y1; y += GRID_STEP) {
+        ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+  } else if (pattern === "cross") {
+    const a = worldStrokeW * 3;
+    for (let x = x0; x <= x1; x += GRID_STEP) {
+      for (let y = y0; y <= y1; y += GRID_STEP) {
+        ctx.moveTo(x - a, y); ctx.lineTo(x + a, y);
+        ctx.moveTo(x, y - a); ctx.lineTo(x, y + a);
+      }
+    }
+    ctx.stroke();
+  }
+}
 
 type Camera = { pan: { x: number; y: number }; scale: number };
 
@@ -85,15 +143,33 @@ export default function App() {
   const { width, height } = useWindowSize();
   const stageRef = useRef<Konva.Stage>(null);
   const boardId = useActiveBoard(persistence);
-  // Hydrate camera from the persisted board meta (or default), then keep
-  // storage in sync on change (debounced) so reopening restores the view.
+  // Hold the full board meta in state so the canvas (background color, grid
+  // pattern) and the navbar all share one source of truth that updates live
+  // when the Format-background panel patches it.
   const [cam, setCam] = useState<Camera>(() => {
     try { return runSync(persistence.loadBoardMeta(boardId)).camera; } catch { return { pan: { x: 0, y: 0 }, scale: 1 }; }
   });
+  const [boardMeta, setBoardMeta] = useState<BoardMeta | null>(() => {
+    try { return runSync(persistence.loadBoardMeta(boardId)); } catch { return null; }
+  });
+  // Persist the camera (debounced). Other board meta fields are mutated via
+  // `updateBoardMeta` below (format-background panel, title input) which both
+  // persists and updates local state in one step — no polling needed.
   useEffect(() => {
     const t = setTimeout(() => runSync(persistence.patchBoardMeta(boardId, { camera: cam })), 300);
     return () => clearTimeout(t);
   }, [cam, boardId]);
+
+  /** Patch a subset of the active board's meta: persist + update local state at
+   *  once so the canvas (background color, grid pattern) and navbar react
+   *  instantly. Threaded down to Navbar → BoardSettings → FormatBackground. */
+  const updateBoardMeta = useCallback(
+    <K extends keyof Omit<BoardMeta, "id" | "createdAt">>(patch: Pick<Partial<BoardMeta>, K>) => {
+      const next = runSync(persistence.patchBoardMeta(boardId, patch));
+      setBoardMeta(next);
+    },
+    [persistence, boardId],
+  );
 
   // --- Pan (drag on background) -------------------------------------------
   const startPos = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -138,12 +214,14 @@ export default function App() {
   };
 
   const zoomPct = Math.round(cam.scale * 100);
+  const boardColor = boardMeta?.boardColor ?? DEFAULT_BOARD_COLOR;
+  const gridPattern = boardMeta?.gridPattern ?? DEFAULT_GRID_PATTERN;
   const gridStrokeW = 1 / cam.scale; // keep ~1px on screen regardless of zoom
+  const gridColor = gridColorFor(boardColor);
 
-  // Windowed grid: only draw the world-range actually visible on screen so the
-  // grid is *truly* infinite — no fixed world bounds to fly off of. Derive the
-  // visible world rect from the camera, then emit lines snapped to GRID_STEP.
-  //   screen = (world + pan) * scale  ⇒  world = screen / scale - pan
+  // Windowed grid bounds (world coords): only the world-range actually visible
+  // is drawn so the grid is *truly* infinite — no fixed world bounds to fly off
+  // of.   screen = (world + pan) * scale  ⇒  world = screen / scale - pan
   const gwMin = -cam.pan.x;
   const gwMax = width / cam.scale - cam.pan.x;
   const ghMin = -cam.pan.y;
@@ -153,14 +231,6 @@ export default function App() {
   const x1 = Math.ceil((gwMax + GRID_STEP) / GRID_STEP) * GRID_STEP;
   const y0 = Math.floor((ghMin - GRID_STEP) / GRID_STEP) * GRID_STEP;
   const y1 = Math.ceil((ghMax + GRID_STEP) / GRID_STEP) * GRID_STEP;
-  const lineLen = (y1 - y0) + GRID_STEP;
-  const gridLines: { points: number[] }[] = [];
-  for (let x = x0; x <= x1; x += GRID_STEP) {
-    gridLines.push({ points: [x, y0, x, y0 + lineLen] });
-  }
-  for (let y = y0; y <= y1; y += GRID_STEP) {
-    gridLines.push({ points: [x0, y, x0 + lineLen, y] });
-  }
 
   return (
     <div style={{ position: "fixed", inset: 0, overflow: "hidden", cursor: "grab" }}>
@@ -181,29 +251,34 @@ export default function App() {
         onTouchEnd={onPanEnd}
         onWheel={onWheel}
       >
-        {/* Bottom layer: windowed background fill + the gesture owner for pan.
-            The rect is sized to the visible world rect (padded) so there's no
-            fixed edge — it follows the camera. */}
+        {/* Bottom layer: windowed background fill (board color) + the gesture
+            owner for pan. Sized to the visible world rect so there's no fixed
+            edge. */}
         <Layer>
           <Rect
             x={x0}
             y={y0}
             width={x1 - x0}
             height={y1 - y0}
-            fill="#f3f5f7"
+            fill={boardColor}
           />
         </Layer>
 
-        {/* Grid in world coords; scaled/panned together with everything else. */}
+        {/* Grid in world coords: a single custom Shape whose sceneFunc draws
+            all marks for the current pattern in one canvas path. Windowed to
+            the visible world rect (x0..x1 / y0..y1) so it stays truly infinite. */}
         <Layer>
-          {gridLines.map((line, i) => (
-            <Line key={i} points={line.points} stroke="#dfe3e8" strokeWidth={gridStrokeW} listening={false} />
-          ))}
+          <Shape
+            listening={false}
+            sceneFunc={(ctx: Konva.Context) => {
+              drawGrid(ctx, gridPattern, x0, y0, x1, y1, gridColor, gridStrokeW);
+            }}
+          />
         </Layer>
       </Stage>
 
       {/* Top navbar — menu (left) / title (center) / settings (right). */}
-      <Navbar boardId={boardId} />
+      <Navbar boardId={boardId} onBoardMetaChange={updateBoardMeta} />
 
       {/* Coordinate readout, bottom-left. Uses theme card/foreground colors so
           it stays readable in both light and dark mode. */}
