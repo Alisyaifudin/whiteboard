@@ -3,6 +3,7 @@ import { Stage, Layer, Rect, Line } from "react-konva";
 import type Konva from "konva";
 import { Navbar } from "./components/navbar";
 import { usePersistence, runSync } from "@/services/runtime";
+import { useTheme } from "./services/use-theme";
 import { type Persistence } from "./services/persistence";
 
 /**
@@ -80,6 +81,7 @@ function useActiveBoard(persistence: Persistence): string {
 
 export default function App() {
   const persistence = usePersistence();
+  useTheme();
   const { width, height } = useWindowSize();
   const stageRef = useRef<Konva.Stage>(null);
   const boardId = useActiveBoard(persistence);
@@ -203,14 +205,16 @@ export default function App() {
       {/* Top navbar — menu (left) / title (center) / settings (right). */}
       <Navbar boardId={boardId} />
 
-      {/* Coordinate readout, bottom-left. */}
+      {/* Coordinate readout, bottom-left. Uses theme card/foreground colors so
+          it stays readable in both light and dark mode. */}
       <div
         style={{
           position: "absolute",
           bottom: 12,
           left: 12,
           padding: "6px 10px",
-          background: "rgba(255,255,255,0.85)",
+          background: "color-mix(in srgb, var(--card) 85%, transparent)",
+          color: "var(--card-foreground)",
           borderRadius: 8,
           fontSize: 13,
           fontFamily: "ui-monospace, monospace",
@@ -221,14 +225,15 @@ export default function App() {
         {Math.round(cam.pan.x)}, {Math.round(cam.pan.y)}
       </div>
 
-      {/* Zoom slider, bottom-right. */}
+      {/* Zoom slider, bottom-right. Theme-aware like the coordinate readout. */}
       <label
         style={{
           position: "absolute",
           bottom: 12,
           right: 12,
           padding: "6px 12px",
-          background: "rgba(255,255,255,0.9)",
+          background: "color-mix(in srgb, var(--card) 90%, transparent)",
+          color: "var(--card-foreground)",
           borderRadius: 8,
           fontSize: 13,
           fontFamily: "ui-monospace, monospace",
@@ -245,7 +250,7 @@ export default function App() {
           step={10}
           value={zoomPct}
           onChange={(e) => onSlider(Number(e.target.value))}
-          style={{ accentColor: "#2563eb" }}
+          style={{ accentColor: "var(--ring)" }}
         />
         <span style={{ width: 44, textAlign: "right" }}>{zoomPct}%</span>
       </label>

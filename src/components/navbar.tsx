@@ -30,7 +30,7 @@ export function Navbar({ boardId }: { boardId: string | null }) {
 
   return (
     <header
-      className="absolute inset-x-0 top-0 z-30 flex h-12 items-center px-2"
+      className="absolute inset-x-0 top-0 z-30 flex h-12 items-center px-2 bg-[var(--card)]/80 text-[var(--card-foreground)] backdrop-blur-md border-b border-[var(--border)]"
       style={{ pointerEvents: "none" }}
     >
       {/* Left: menu */}

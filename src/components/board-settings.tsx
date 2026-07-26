@@ -4,6 +4,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { SettingRow, SettingSwitch } from "@/components/settings-row";
 import { usePersistence, runSync } from "@/services/runtime";
+import { useTheme } from "@/services/use-theme";
 
 /**
  * Board settings dropdown, mirroring MS Whiteboard's settings list:
@@ -16,6 +17,7 @@ import { usePersistence, runSync } from "@/services/runtime";
  */
 export function BoardSettings() {
   const persistence = usePersistence();
+  const { theme, setTheme } = useTheme();
   // Hydrate from persisted prefs; persist back on change.
   const [enhanceInk, setEnhanceInkState] = useState(
     () => runSync(persistence.loadPrefs).enhanceInk,
@@ -23,16 +25,6 @@ export function BoardSettings() {
   const setEnhanceInk = (next: boolean) => {
     setEnhanceInkState(next);
     runSync(persistence.savePrefs({ enhanceInk: next }));
-  };
-
-  // Theme: stored as "light" | "dark". The switch is on for dark mode so it
-  // reads as "dark on/off". Persisted only; not applied to the DOM yet.
-  const [theme, setThemeState] = useState(
-    () => runSync(persistence.loadPrefs).theme,
-  );
-  const setTheme = (next: "light" | "dark") => {
-    setThemeState(next);
-    runSync(persistence.savePrefs({ theme: next }));
   };
 
   return (

@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Dark mode: opt-in via a `.dark` class on a container, so we can toggle the
+   theme by adding/removing the class without touching `prefers-color-scheme`. */
+@custom-variant dark (&:is(.dark *));
+
 /* ============================================================ */
 /* TEXT SIZE SCALING                                              */
 /* ============================================================ */
