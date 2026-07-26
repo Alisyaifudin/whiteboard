@@ -16,10 +16,16 @@ export const MenuTrigger = forwardRef<HTMLButtonElement, ComponentPropsWithoutRe
 );
 MenuTrigger.displayName = "MenuTrigger";
 
-export const MenuContent = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof MenuPrimitive.Popup>>(
-  ({ className, sideOffset = 4, ...props }, ref) => (
+export const MenuContent = forwardRef<
+  HTMLDivElement,
+  ComponentPropsWithoutRef<typeof MenuPrimitive.Popup> & {
+    sideOffset?: number;
+    align?: "start" | "center" | "end";
+  }
+>(
+  ({ className, sideOffset = 4, align = "start", ...props }, ref) => (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner sideOffset={sideOffset} align="start">
+      <MenuPrimitive.Positioner sideOffset={sideOffset} align={align}>
         <MenuPrimitive.Popup
           ref={ref}
           className={cn(

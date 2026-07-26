@@ -16,10 +16,16 @@ export const PopoverTrigger = forwardRef<HTMLButtonElement, ComponentPropsWithou
 );
 PopoverTrigger.displayName = "PopoverTrigger";
 
-export const PopoverContent = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof PopoverPrimitive.Popup>>(
-  ({ className, sideOffset = 6, ...props }, ref) => (
+export const PopoverContent = forwardRef<
+  HTMLDivElement,
+  ComponentPropsWithoutRef<typeof PopoverPrimitive.Popup> & {
+    sideOffset?: number;
+    align?: "start" | "center" | "end";
+  }
+>(
+  ({ className, sideOffset = 6, align, ...props }, ref) => (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner sideOffset={sideOffset}>
+      <PopoverPrimitive.Positioner sideOffset={sideOffset} align={align}>
         <PopoverPrimitive.Popup
           ref={ref}
           className={cn(

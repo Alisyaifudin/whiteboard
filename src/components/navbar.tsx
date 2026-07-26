@@ -1,18 +1,32 @@
 import { useState } from "react";
 import { BoardMenu } from "@/components/board-menu";
 import { BoardSettings } from "@/components/board-settings";
+import { usePersistence, runSync } from "@/services/runtime";
 
 /**
  * Top navbar for the board.
  *  - left:   board menu        (BoardMenu)
- *  - center: editable title     (input)
+ *  - center: editable title     (input, persisted to the active board's meta)
  *  - right:  settings dropdown   (BoardSettings)
  *
  * The bar floats above the canvas (pointer-events auto only on its interactive
  * children) so the empty canvas below stays pannable in the gaps.
  */
-export function Navbar() {
-  const [title, setTitle] = useState("Untitled board");
+export function Navbar({ boardId }: { boardId: string | null }) {
+  const persistence = usePersistence();
+  const [title, setTitle] = useState(() => {
+    if (!boardId) return "Untitled board";
+    try {
+      return runSync(persistence.loadBoardMeta(boardId)).title;
+    } catch {
+      return "Untitled board";
+    }
+  });
+
+  const onTitleChange = (next: string) => {
+    setTitle(next);
+    if (boardId) runSync(persistence.patchBoardMeta(boardId, { title: next }));
+  };
 
   return (
     <header
@@ -28,7 +42,7 @@ export function Navbar() {
       <div className="flex flex-1 justify-center">
         <input
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => onTitleChange(e.target.value)}
           aria-label="Board title"
           placeholder="Untitled board"
           className="w-64 max-w-[40vw] rounded-md border border-transparent bg-transparent px-2 py-1 text-center text-sm font-medium text-[var(--foreground)] outline-none transition-colors hover:border-[var(--border)] focus:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"

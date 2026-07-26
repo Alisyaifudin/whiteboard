@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Stage, Layer, Rect, Line } from "react-konva";
 import type Konva from "konva";
 import { Navbar } from "./components/navbar";
+import { usePersistence, runSync } from "@/services/runtime";
+import { type Persistence } from "./services/persistence";
 
 /**
  * Minimal infinite canvas MVP (Plan A, milestone 2): pan + zoom.
@@ -57,10 +59,39 @@ function useWindowSize() {
   return size;
 }
 
+/** Resolve (or create) the active board on first render so the camera hydrates
+ *  from where the user left off. Runs once as a lazy initializer. */
+function useActiveBoard(persistence: Persistence): string {
+  return useState(() => {
+    let id = runSync(persistence.getActiveBoardId);
+    if (!id) {
+      id = runSync(persistence.createBoard()).id;
+      runSync(persistence.setActiveBoardId(id));
+    } else {
+      // Validate the stored id still exists; otherwise create fresh.
+      try { runSync(persistence.loadBoardMeta(id)); } catch {
+        id = runSync(persistence.createBoard()).id;
+        runSync(persistence.setActiveBoardId(id));
+      }
+    }
+    return id;
+  })[0];
+}
+
 export default function App() {
+  const persistence = usePersistence();
   const { width, height } = useWindowSize();
   const stageRef = useRef<Konva.Stage>(null);
-  const [cam, setCam] = useState<Camera>({ pan: { x: 0, y: 0 }, scale: 1 });
+  const boardId = useActiveBoard(persistence);
+  // Hydrate camera from the persisted board meta (or default), then keep
+  // storage in sync on change (debounced) so reopening restores the view.
+  const [cam, setCam] = useState<Camera>(() => {
+    try { return runSync(persistence.loadBoardMeta(boardId)).camera; } catch { return { pan: { x: 0, y: 0 }, scale: 1 }; }
+  });
+  useEffect(() => {
+    const t = setTimeout(() => runSync(persistence.patchBoardMeta(boardId, { camera: cam })), 300);
+    return () => clearTimeout(t);
+  }, [cam, boardId]);
 
   // --- Pan (drag on background) -------------------------------------------
   const startPos = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -170,7 +201,7 @@ export default function App() {
       </Stage>
 
       {/* Top navbar — menu (left) / title (center) / settings (right). */}
-      <Navbar />
+      <Navbar boardId={boardId} />
 
       {/* Coordinate readout, bottom-left. */}
       <div
