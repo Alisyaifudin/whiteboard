@@ -1,0 +1,39 @@
+import { useState } from "react";
+import { Settings, Download, Sparkles, Palette, CircleHelp, Info } from "lucide-react";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { SettingRow, SettingSwitch } from "@/components/settings-row";
+
+/**
+ * Board settings dropdown, mirroring MS Whiteboard's settings list:
+ *  - Export
+ *  - Enhance inked shapes   (switch)
+ *  - Format background
+ *  - Help
+ *  - About whiteboard
+ * No behavior wired yet — UI skeleton only.
+ */
+export function BoardSettings() {
+  const [enhanceInk, setEnhanceInk] = useState(false);
+
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="Settings" />}>
+        <Settings className="h-5 w-5" />
+      </PopoverTrigger>
+      <PopoverContent className="w-72" align="end">
+        <div role="menu" className="flex flex-col gap-1">
+          <SettingRow icon={<Download className="h-4 w-4" />} label="Export" />
+          <SettingRow
+            icon={<Sparkles className="h-4 w-4" />}
+            label="Enhance inked shapes"
+            control={<SettingSwitch checked={enhanceInk} onChange={setEnhanceInk} />}
+          />
+          <SettingRow icon={<Palette className="h-4 w-4" />} label="Format background" />
+          <SettingRow icon={<CircleHelp className="h-4 w-4" />} label="Help" />
+          <SettingRow icon={<Info className="h-4 w-4" />} label="About whiteboard" />
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

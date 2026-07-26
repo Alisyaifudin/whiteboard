@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Stage, Layer, Rect, Line } from "react-konva";
 import type Konva from "konva";
+import { Navbar } from "./components/navbar";
 
 /**
  * Minimal infinite canvas MVP (Plan A, milestone 2): pan + zoom.
@@ -167,6 +168,9 @@ export default function App() {
           ))}
         </Layer>
       </Stage>
+
+      {/* Top navbar — menu (left) / title (center) / settings (right). */}
+      <Navbar />
 
       {/* Coordinate readout, bottom-left. */}
       <div
