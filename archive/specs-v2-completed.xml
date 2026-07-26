@@ -1,0 +1,707 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<specs project="whiteboard" version="0.2.0" date="2025-07-25">
+
+  <meta>
+    <description>V2 spec — bug fixes, tldraw → Excalidraw migration, and enhancements</description>
+    <parent>specs.xml (v1 — canonical source of truth for architecture, stack, and data flow)</parent>
+  </meta>
+
+  <!-- ============================================================ -->
+  <!-- RATIONALE: WHY tldraw → Excalidraw                            -->
+  <!-- ============================================================ -->
+  <migration reason="tldraw-to-excalidraw">
+
+    <problem>
+      tldraw requires a commercial license for production use (watermark: "Get a license for production").
+      This is a non-starter for a free, fully local whiteboard application. Additionally, tldraw's
+      eraser tool deletes entire shapes (each pen stroke = one shape), which does not match Microsoft
+      Whiteboard's segment-level eraser behavior.
+    </problem>
+
+    <solution>
+      Excalidraw is MIT-licensed, has a React component (`&lt;Excalidraw/&gt;`), supports freehand
+      drawing with segment-level erasing, and provides equivalent export APIs (PNG/SVG). The migration
+      is API-compatible at the component level but requires snapshot format adaptation.
+    </solution>
+
+    <comparison>
+      <item name="license" tldraw="Proprietary (paid for production)" excalidraw="MIT" />
+      <item name="react-component" tldraw="&lt;Tldraw/&gt;" excalidraw="&lt;Excalidraw/&gt;" />
+      <item name="bundle-size" tldraw="~500 KB" excalidraw="~200 KB" />
+      <item name="eraser" tldraw="Deletes entire shapes (stroke-level)" excalidraw="Erases segments (pixel-level)" />
+      <item name="shapes" tldraw="Rich: geo, arrow, note, frame, embed" excalidraw="Core: rectangle, ellipse, diamond, arrow, line, text, image" />
+      <item name="freehand" tldraw="Yes (perfect-freehand algorithm)" excalidraw="Yes (rough.js hand-drawn style)" />
+      <item name="export-png" tldraw="editor.toImage(...)" excalidraw="excalidrawAPI.exportToCanvas() → blob" />
+      <item name="export-svg" tldraw="editor.getSvgElement(...)" excalidraw="excalidrawAPI.exportToSvg()" />
+      <item name="scene-data" tldraw="TLEditorSnapshot (proprietary JSON)" excalidraw="ExcalidrawElement[] + AppState (open format)" />
+      <item name="undo-redo" tldraw="Built-in" excalidraw="Built-in" />
+      <item name="custom-tools" tldraw="StateNode-based custom tools" excalidraw="Not supported (fixed toolset)" />
+      <item name="npm-package" tldraw="tldraw" excalidraw="@excalidraw/excalidraw" />
+      <item name="css-import" tldraw="tldraw/tldraw.css" excalidraw="Built-in (no separate CSS needed)" />
+    </comparison>
+
+    <lost-features>
+      <item name="frames">No frame/group shapes. tldraw frames provide logical grouping — Excalidraw uses selection-based grouping only.</item>
+      <item name="geo-shapes">No pentagon, star, cloud, etc. Excalidraw has rectangle, ellipse, diamond. Sufficient for v1 scope.</item>
+      <item name="embed">No iframe/media embed shapes. Not used in v1.</item>
+      <item name="notes">No sticky-note shapes. Can approximate with colored rectangle + text.</item>
+      <item name="laser-tool">No ephemeral cursor trail. Planned v2 feature anyway.</item>
+      <item name="custom-tools">No StateNode-based tool extension. v1 doesn't need custom tools.</item>
+      <item name="snap-to-grid">No grid snapping. Acceptable trade-off.</item>
+    </lost-features>
+
+    <gained-features>
+      <item name="eraser">Segment-level erasing — exactly matches Microsoft Whiteboard behavior.</item>
+      <item name="license">MIT — no watermark, no production restrictions, free forever.</item>
+      <item name="bundle">~300 KB smaller (~200KB vs ~500KB).</item>
+      <item name="rough-style">Hand-drawn aesthetic (rough.js) — distinct visual identity, reduces "perfection pressure".</item>
+      <item name="library">Built-in shape/element library for reusable components.</item>
+      <item name="dark-mode">First-class dark mode support (tldraw requires separate theme configuration).</item>
+    </gained-features>
+
+  </migration>
+
+  <!-- ============================================================ -->
+  <!-- STACK CHANGES                                                 -->
+  <!-- ============================================================ -->
+  <stack-changes>
+
+    <replaced>
+      <item name="tldraw" version="^3" reason="Commercial license watermark" />
+    </replaced>
+
+    <added>
+      <item name="@excalidraw/excalidraw" version="^0.18">
+        <reason>
+          MIT-licensed whiteboard component. Provides &lt;Excalidraw/&gt; React component
+          with freehand drawing, shapes, text, images, export PNG/SVG, undo/redo,
+          and segment-level eraser (matches Microsoft Whiteboard behavior).
+        </reason>
+      </item>
+      <item name="lucide-react" version="^0.400">
+        <reason>
+          Consistent SVG icon library. Replaces all emoji usage in the UI.
+          Tree-shakeable, accessible, cross-platform rendering.
+        </reason>
+      </item>
+      <item name="shadcn/ui" version="latest">
+        <reason>
+          Component library built on Radix UI primitives + Tailwind CSS.
+          Provides accessible, customizable UI components: Button, Dialog,
+          DropdownMenu, Input, Toast, Tooltip, etc. Replaces hand-rolled
+          buttons, confirmation dialogs, and dropdowns with consistent,
+          keyboard-accessible equivalents. Not an npm package — components
+          are copied into src/components/ui/ via npx shadcn add.
+        </reason>
+      </item>
+    </added>
+
+    <unchanged>
+      react ^19.2, react-dom ^19.2, vite ^8.1, typescript ~6.0, dexie ^4,
+      dexie-react-hooks ^1, @xstate/store ^1, @xstate/store-react ^1, effect ^3,
+      react-router-dom ^7, react-hotkeys-hook ^4, temporal-polyfill ^0.2,
+      file-saver ^2, nanoid ^5, tailwindcss ^4, @tailwindcss/vite ^4,
+      vitest ^3, @testing-library/react ^16, @testing-library/jest-dom ^6,
+      happy-dom ^17, fake-indexeddb, oxlint, wrangler, @cloudflare/vite-plugin
+    </unchanged>
+
+  </stack-changes>
+
+  <!-- ============================================================ -->
+  <!-- API MAPPING: tldraw → Excalidraw                              -->
+  <!-- ============================================================ -->
+  <api-mapping>
+
+    <map concept="Component">
+      <before>&lt;Tldraw onMount={fn} /&gt;</before>
+      <after>&lt;Excalidraw excalidrawAPI={fn} /&gt;</after>
+      <note>onMount receives Editor; excalidrawAPI receives ExcalidrawImperativeAPI</note>
+    </map>
+
+    <map concept="Change listener">
+      <before>editor.store.listen(() =&gt; { ... })</before>
+      <after>onChange prop: &lt;Excalidraw onChange={(elements, appState) =&gt; {...}} /&gt;</after>
+      <note>Fires on every change. No editor.store needed.</note>
+    </map>
+
+    <map concept="Snapshot serialization">
+      <before>editor.getSnapshot() → TLEditorSnapshot JSON</before>
+      <after>excalidrawAPI.getSceneElements() → ExcalidrawElement[]</after>
+      <note>Also need to save appState: excalidrawAPI.getAppState()</note>
+    </map>
+
+    <map concept="Snapshot restoration">
+      <before>editor.loadSnapshot(snapshot)</before>
+      <after>excalidrawAPI.updateScene({ elements, appState })</after>
+      <note>updateScene accepts both elements and optional appState</note>
+    </map>
+
+    <map concept="Thumbnail generation">
+      <before>editor.getSvgElement(...) → canvas → toDataURL</before>
+      <after>
+        excalidrawAPI.exportToCanvas({ elements, appState, ... }) → canvas → toDataURL
+        OR excalidrawAPI.exportToSvg({ elements, appState, ... }) → SVG → canvas → toDataURL
+      </after>
+      <note>exportToCanvas returns a full canvas element directly — simpler API</note>
+    </map>
+
+    <map concept="Export PNG">
+      <before>editor.toImage([], { format: "png" }) → blob</before>
+      <after>excalidrawAPI.exportToCanvas({ ... }) → canvas.toBlob()</after>
+    </map>
+
+    <map concept="Export SVG">
+      <before>editor.getSvgElement([], { scale: 2 }) → SVGElement</before>
+      <after>excalidrawAPI.exportToSvg({ elements, appState, exportBackground: true })</after>
+    </map>
+
+    <map concept="Board snapshot type">
+      <before>TLEditorSnapshot (opaque JSON object)</before>
+      <after>
+        { elements: ExcalidrawElement[], appState: Partial&lt;AppState&gt; }
+        Typed, serializable. Stored in Dexie boards.snapshot column.
+      </after>
+    </map>
+
+  </api-mapping>
+
+  <!-- ============================================================ -->
+  <!-- BUG FIXES (V1 issues carried into V2)                         -->
+  <!-- ============================================================ -->
+  <bug-fixes>
+
+    <!-- Bug 1: Export popover z-index -->
+    <bug id="1" title="Export popover obstructed by canvas UI" severity="medium">
+      <root-cause>
+        The export dropdown in board.tsx uses z-20, but the canvas UI (style panel,
+        color picker, toolbar) renders with z-indices in the 100-1000+ range.
+        The dropdown is trapped in the header's stacking context and gets buried.
+      </root-cause>
+      <fix approach="Increase z-index above canvas UI">
+        <step>Change export dropdown z-index from z-20 to z-[1001] (above canvas UI maximum).</step>
+        <step>Ensure the dropdown container does not create a new stacking context that would
+        trap the z-index below canvas elements.</step>
+        <step>Alternative (better): render the export menu as a portal at document root level
+        to escape all stacking context limitations entirely. Use fixed positioning.</step>
+      </fix>
+      <file>src/routes/board.tsx — export dropdown div</file>
+    </bug>
+
+    <!-- Bug 2: Board title debounce -->
+    <bug id="2" title="Board title not saved on change" severity="medium">
+      <root-cause>
+        handleNameChange (which calls boardRepoUpdateName) is only wired to onBlur and
+        onKeyDown Enter. The onChange handler only sets local state via setBoardName.
+        If the user types and immediately switches tabs/closes browser, the title is lost.
+        The editor content auto-saves with a 500ms debounce; the title has no equivalent.
+      </root-cause>
+      <fix approach="Add debounced save on every change">
+        <step>Add a useEffect that watches boardName with a 750ms debounce timer.</step>
+        <step>The debounced callback calls handleNameChange(boardName) to persist to Dexie.</step>
+        <step>Keep the onBlur handler as an immediate save (no debounce) for when the user
+        leaves the input — this ensures the final value is captured.</step>
+        <step>Keep the Enter key handler for instant explicit save.</step>
+        <step>Clean up the debounce timer on unmount (same pattern as editor auto-save).</step>
+      </fix>
+      <file>src/routes/board.tsx — handleNameChange + useEffect</file>
+    </bug>
+
+    <!-- Bug 3: Eraser behavior (fixed by Excalidraw migration) -->
+    <bug id="3" title="Eraser deletes entire stroke instead of erasing segments" severity="high">
+      <root-cause>
+        tldraw's EraserTool collects all shapes intersecting the eraser path, then calls
+        editor.deleteShapes(...) — it deletes the entire shape. Each freehand stroke is one
+        TLDrawShape with a segments array (TLDrawSegment[] defining bezier curves). The
+        eraser has no partial-delete capability.
+      </root-cause>
+      <fix approach="Migrate to Excalidraw (native segment-level eraser)">
+        <step>Excalidraw's built-in eraser works at the pixel/segment level — it erases only
+        the portions of strokes that intersect the eraser path, leaving remaining segments intact.</step>
+        <step>This exactly matches Microsoft Whiteboard's eraser behavior with zero custom code.</step>
+        <step>No custom tool implementation needed — Excalidraw ships with the correct eraser out of the box.</step>
+      </fix>
+      <file>No code change — behavior change via library swap (tldraw → @excalidraw/excalidraw)</file>
+    </bug>
+
+    <!-- Bug 4: Duplicate New Board buttons -->
+    <bug id="4" title="Two 'New Board' buttons on home page" severity="low">
+      <root-cause>
+        The home route (src/routes/home.tsx) has two "New Board" buttons:
+        1. A button in the top-right header bar ("My Whiteboards" row)
+        2. A dashed-border card in the grid, positioned as the first card
+        Both trigger the same handleCreateBoard action. This is redundant and
+        wastes vertical space in the header when the grid already has a prominent
+        create card.
+      </root-cause>
+      <fix approach="Remove the header button, keep the grid card">
+        <step>Remove the &lt;button&gt; in the header flex bar (the one with "New Board" text
+        and a + icon, inside the div with justify-between).</step>
+        <step>Keep the dashed-border card in the grid — it's the more intuitive placement
+        (follows the mental model of "add a card to the grid").</step>
+        <step>The empty state ("Create Your First Board" centered CTA) is unchanged — it
+        already has its own distinct button.</step>
+      </fix>
+      <file>src/routes/home.tsx — header flex bar button</file>
+    </bug>
+
+    <!-- Bug 5: Board gallery thumbnails have no gaps -->
+    <bug id="5" title="Board gallery cards are too close together (no visible gaps)" severity="medium">
+      <root-cause>
+        The gallery grid at src/routes/home.tsx uses gap-4 (16px) which is too tight
+        for the card layout. Combined with the shadow-sm and rounded corners, cards
+        appear to touch or blend together, especially on smaller screens where the
+        grid collapses to 1 column. The thumbnail area (aspect-video with rounded-t-md)
+        further reduces perceived whitespace between cards.
+      </root-cause>
+      <fix approach="Increase grid gap and add card padding">
+        <step>Change both grid containers (loading skeleton + populated) from
+        gap-4 to gap-6 (24px) for clearer visual separation between cards.</step>
+        <step>Add p-0.5 to each BoardCard's outer container so there's an inner
+        padding buffer preventing rounded corners from touching adjacent cards.</step>
+        <step>The "New Board" dashed card in the grid should also get the same
+        spacing treatment — add p-0.5 wrapper or increase its margin.</step>
+      </fix>
+      <file>src/routes/home.tsx — grid gap classes</file>
+      <file>src/components/board-card.tsx — outer container padding</file>
+    </bug>
+
+    <!-- Design decision: Icon library -->
+    <design-decision id="0" title="Use lucide-react for all icons — never use emoji">
+      <rationale>
+        Emoji render inconsistently across operating systems (Windows, macOS, Linux,
+        iOS, Android). What looks clean on one platform can be broken or misaligned
+        on another. Additionally, emoji in code makes grep/search/git diffs harder.
+
+        lucide-react provides consistent, accessible SVG icons with:
+        - Pixel-perfect rendering across all platforms
+        - Customizable size, color, strokeWidth via props
+        - Tree-shakeable imports (only bundle what you use)
+        - Accessible by default (aria-hidden on decorative, role="img" on semantic)
+        - ~1000+ icons covering all common UI needs
+
+        Rule: NEVER use emoji characters in JSX, console output, or CSS content.
+        Always use lucide-react &lt;Icon /&gt; components instead.
+      </rationale>
+      <stack-change>
+        <added name="lucide-react" version="^0.400" reason="Consistent cross-platform SVG icons" />
+      </stack-change>
+      <migration>
+        Replace all existing emoji usages with lucide-react equivalents:
+        - "+" in buttons → &lt;Plus size={16} /&gt;
+        - sun/moon in theme toggle → &lt;Sun size={16} /&gt; / &lt;Moon size={16} /&gt;
+        - export icon → &lt;Download size={16} /&gt;
+        - check/cross indicators → &lt;Check size={16} /&gt; / &lt;X size={16} /&gt;
+        - spinner emoji → &lt;Loader2 className="animate-spin" size={16} /&gt;
+        - Console output: use ASCII text like "[OK]" "[FAIL]" instead of emoji
+      </migration>
+    </design-decision>
+
+    <!-- Design decision: Single-page boards -->
+    <design-decision id="1" title="Each board has exactly one page (no multi-page boards)">
+      <rationale>
+        Microsoft Whiteboard supports multiple pages per board. However, for this
+        app's v1/v2 scope, each board is a single canvas. This simplifies:
+        - Snapshot storage: one { elements, appState } per board row in Dexie
+        - Export: one PNG/SVG per board, no page selection UI needed
+        - Navigation: /board/:id loads exactly one canvas
+        - Thumbnails: one thumbnail per board, always accurate
+      </rationale>
+      <implementation>
+        The boards table schema already enforces this: each row has one snapshot column.
+        Excalidraw has no built-in page concept, so no extra work is needed to prevent
+        multi-page behavior. The snapshot type { elements: ExcalidrawElement[], appState }
+        represents exactly one canvas.
+      </implementation>
+    </design-decision>
+
+  </bug-fixes>
+
+  <!-- ============================================================ -->
+  <!-- BOARD APPEARANCE: grid patterns + background color             -->
+  <!-- ============================================================ -->
+  <board-appearance>
+
+    <description>
+      Microsoft Whiteboard allows users to customize the canvas background:
+      choose between dot grid, line grid (with major/minor axes), or no grid,
+      and pick a background color (white, black, or custom). This section
+      defines the v2 implementation for board-level appearance settings.
+    </description>
+
+    <!-- Grid pattern options -->
+    <feature name="grid-pattern" source="excalidraw + custom">
+      <options>
+        <option name="none">Plain background, no visible grid.</option>
+        <option name="dots">Dot grid pattern (default). Small dots at regular intervals.
+        Matches Microsoft Whiteboard's default grid.</option>
+        <option name="lines">Full line grid: major lines (thicker, wider spacing) +
+        minor lines (thinner, tighter spacing). Matches Microsoft Whiteboard's
+        "Lines" background option.</option>
+        <option name="cross">Cross/intersection markers at grid intersections only.
+        Lighter visual weight than full lines.</option>
+      </options>
+
+      <implementation>
+        Excalidraw has a built-in gridModeEnabled boolean prop that toggles a
+        default grid. For custom grid patterns (dots, lines, cross, major/minor):
+
+        1. Disable Excalidraw's built-in grid via gridModeEnabled={false} when
+           using a custom pattern.
+        2. Implement a custom background renderer using SVG or CSS background
+           patterns rendered behind the Excalidraw canvas.
+        3. Grid pattern selection is per-board, stored in the snapshot appState:
+           { gridPattern: "dots" | "lines" | "cross" | "none" }
+        4. Default for new boards: "dots" (matches Microsoft Whiteboard).
+
+        CSS approach for dot grid (lightweight, no canvas overhead):
+        background-image: radial-gradient(circle, #d0d0d0 1px, transparent 1px);
+        background-size: 24px 24px;
+
+        CSS approach for line grid:
+        background-image:
+          linear-gradient(rgba(0,0,0,0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(0,0,0,0.05) 1px, transparent 1px);
+        background-size: 24px 24px, 24px 24px;
+      </implementation>
+
+      <ui>
+        Grid pattern selector in the board chrome header (or a canvas settings
+        dropdown). Icons: four small boxes showing each pattern preview.
+        Changing the pattern updates immediately, no page reload.
+      </ui>
+    </feature>
+
+    <!-- Board background color / theme -->
+    <feature name="board-color" source="excalidraw">
+      <options>
+        <option name="white">Light background (#ffffff). Standard whiteboard look.</option>
+        <option name="black">Dark background (#1e1e1e). Dark mode board — good for
+        low-light environments and reduces eye strain. Pen/text colors auto-adjust
+        for contrast.</option>
+        <option name="cream">Warm cream (#faf8f5). Softer than pure white, reduces glare.</option>
+        <option name="green">Classroom chalkboard green (#2d4a3e). Retro chalkboard aesthetic.</option>
+      </options>
+
+      <custom-color-picker>
+        In addition to the 4 preset colors, a custom color picker is available:
+
+        - An HTML &lt;input type="color"&gt; opens a native/browser color picker.
+        - The last 4 custom colors chosen by the user are saved per-board.
+        - After picking a custom color, it replaces the oldest entry in the
+          recent-4 list (FIFO, max 4).
+        - Custom colors are stored in snapshot appState as an array of hex strings:
+          { customColors: ["#ff0000", "#00ff00", "#0000ff", "#ffff00"] }
+        - Custom colors persist when the board is closed and reopened.
+        - If a custom color is the same as one already in the list, it moves to
+          the front (most recent) rather than duplicating.
+
+        This matches Microsoft Whiteboard's behavior: preset swatches upfront,
+        with a "+" picker to add custom colors that stick to the board.
+      </custom-color-picker>
+
+      <implementation>
+        Excalidraw supports a theme prop: "light" | "dark". This controls the
+        canvas background, toolbar styling, and default shape colors.
+
+        1. Map board background to Excalidraw theme:
+           - Presets "white" | "cream" → theme="light" (CSS background override for cream)
+           - Presets "black" | "green" → theme="dark" (CSS background override for green)
+           - Custom colors: auto-detect luminance → theme="light" if bright, "dark" if dim
+        2. Board color is per-board, stored in snapshot appState:
+           { boardColor: string, customColors: string[] }
+           boardColor is always the active color (preset hex or custom hex).
+           customColors is the last 4 user-picked hex values, max length 4.
+        3. Default for new boards: boardColor "#ffffff" (white), customColors [].
+        4. The active color + custom list are embedded in the snapshot so
+           reopening a board restores its exact appearance and palette.
+
+        Note: Excalidraw's theme prop also affects the toolbar UI. When the
+        board has a dark background, the toolbar should also be dark.
+      </implementation>
+
+      <ui>
+        Color swatch bar in the board chrome header, containing:
+        1. Four preset swatch circles: white (#fff), black (#1e1e1e), cream (#faf8f5), green (#2d4a3e)
+        2. Up to 4 custom swatch circles (the user's recent custom colors)
+        3. A "+" button that opens &lt;input type="color"&gt; native color picker
+
+        Layout: [○ ○ ○ ○]  |  [○ ○ ○ ○]  [+]
+                presets        customs      picker
+
+        Clicking any swatch applies it immediately. The active swatch has
+        a ring/outline to indicate selection. Custom swatches appear after
+        the user picks their first custom color.
+      </ui>
+    </feature>
+
+    <!-- Dark mode / theme toggle placement -->
+    <feature name="theme-toggle">
+      <description>
+        A global dark mode toggle accessible from every route. This is separate
+        from the per-board background color — the theme toggle controls the
+        overall app UI (chrome, gallery, toolbars), while board color controls
+        the canvas background only.
+      </description>
+
+      <placement>
+        The dark mode toggle lives in the AppShell's shared header (navbar),
+        visible on both / and /board/:id routes. The AppShell already wraps
+        all routes and has a header bar with the "Whiteboard" brand text.
+        The toggle is placed at the far right of this header.
+
+        Layout:
+        ┌──────────────────────────────────────────────────┐
+        │ Whiteboard                          🌙 Dark Mode │
+        └──────────────────────────────────────────────────┘
+      </placement>
+
+      <implementation>
+        1. Add a toggle button to AppShell's header: sun/moon icon.
+        2. On click, toggle the theme atom (settings store):
+           themeAtom = createAtom&lt;"light"|"dark"&gt;("light")
+        3. Apply the theme by setting data-theme on :root:
+           :root[data-theme="dark"] { color-scheme: dark; ...dark mode CSS vars }
+        4. Pass the theme to Excalidraw's theme prop (light/dark) for canvas UI.
+        5. Persist to localStorage, restore on startup.
+        6. Respect prefers-color-scheme media query as default if no stored preference.
+
+        Note: This is a global toggle. Board color is per-board and stored in the
+        snapshot. If the user picks a dark board color, it uses Excalidraw's dark
+        theme for that board regardless of the global theme toggle.
+      </implementation>
+
+      <ui>
+        Sun ☀️ icon when in light mode → click to switch to dark.
+        Moon 🌙 icon when in dark mode → click to switch to light.
+        Smooth CSS transition on background/text colors when toggling.
+      </ui>
+    </feature>
+
+    <data-model>
+      The grid pattern and board color are stored as part of the board snapshot
+      in the appState object. This means they are:
+      - Per-board (not global settings)
+      - Restored when opening a board
+      - Included in export images (the background renders in PNG/SVG output)
+
+      Updated snapshot type:
+      {
+        elements: ExcalidrawElement[],
+        appState: {
+          gridPattern: "dots" | "lines" | "cross" | "none",
+          boardColor: string,          // hex color, e.g. "#ffffff"
+          customColors: string[],      // last 4 custom hex colors (max 4)
+          ...other excalidraw appState properties
+        }
+      }
+    </data-model>
+
+  </board-appearance>
+
+  <!-- ============================================================ -->
+  <!-- UI ACCESSIBILITY: text size / font scaling                      -->
+  <!-- ============================================================ -->
+  <ui-accessibility>
+
+    <description>
+      The app's UI text (toolbar, title bar, board chrome header, gallery)
+      can feel small on high-DPI displays. Provide a View menu option that
+      lets the user increase or decrease the UI text size globally.
+    </description>
+
+    <feature name="text-size">
+      <options>
+        <option name="small">14px base. Compact — fits more content on screen.</option>
+        <option name="medium" default="true">16px base. Default, balanced for readability.</option>
+        <option name="large">18px base. Larger — better for accessibility and high-DPI displays.</option>
+        <option name="xlarge">20px base. Maximum — high visibility, reduced eye strain.</option>
+      </options>
+
+      <implementation>
+        Apply text size via a CSS custom property on the root element:
+
+        :root { --text-scale: 1; }                       /* medium (16px base) */
+        :root[data-text-size="small"]  { --text-scale: 0.875; }
+        :root[data-text-size="large"]  { --text-scale: 1.125; }
+        :root[data-text-size="xlarge"] { --text-scale: 1.25;  }
+
+        All UI text uses rem or em units so they scale with the root font size.
+        Tailwind's text-* classes will pick up the root font-size automatically
+        if the base font-size is set on html/body.
+
+        Store the preference globally (not per-board) in the settings atom:
+        textSizeAtom = createAtom&lt;"small"|"medium"|"large"|"xlarge"&gt;("medium")
+
+        Persist to localStorage via a simple effect:
+        useEffect(() => {
+          document.documentElement.dataset.textSize = textSize;
+          localStorage.setItem("whiteboard-text-size", textSize);
+        }, [textSize]);
+
+        On app startup, read from localStorage to restore the preference.
+      </implementation>
+
+      <ui>
+        Add a "View" dropdown menu in the app shell header (next to the existing
+        controls), or in the board chrome header on the editor route. The menu
+        contains:
+
+        View ▾
+        ├─ Text Size ▸
+        │  ├─ ○ Small
+        │  ├─ ● Medium  (default)
+        │  ├─ ○ Large
+        │  └─ ○ Extra Large
+
+        The active option shows a dot/check. Changing the option updates
+        immediately — no page reload needed.
+
+        On the gallery/home route, the View menu can be placed in the top-right
+        corner of the "My Whiteboards" header bar.
+      </ui>
+    </feature>
+
+  </ui-accessibility>
+
+  <!-- ============================================================ -->
+  <!-- V2 IMPLEMENTATION PLAN                                        -->
+  <!-- ============================================================ -->
+  <v2-plan>
+    <description>
+      V2 implementation plan. These steps replace/augment the v1 plan files.
+      Execute in order after completing v1.
+    </description>
+
+    <phase n="012" name="Swap tldraw for Excalidraw">
+      <steps>
+        <step n="1">Uninstall tldraw: pnpm remove tldraw</step>
+        <step n="2">Install replacements: pnpm add @excalidraw/excalidraw lucide-react</step>
+        <step n="3">Initialize shadcn/ui: npx shadcn@latest init (defaults, Tailwind v4, CSS variables)</step>
+        <step n="4">Add shadcn components needed: Button, Dialog, DropdownMenu, Input, Toast, Tooltip</step>
+        <step n="5">Remove import "tldraw/tldraw.css" from board.tsx and index.css tldraw overrides</step>
+        <step n="6">Replace &lt;Tldraw&gt; with &lt;Excalidraw&gt; in board.tsx:
+          - onMount → excalidrawAPI prop
+          - editor.store.listen() → onChange prop
+          - editor.getSnapshot() → excalidrawAPI.getSceneElements() + getAppState()
+          - editor.loadSnapshot() → excalidrawAPI.updateScene()
+        </step>
+        <step n="7">Update snapshot service: TLEditorSnapshot → { elements, appState }</step>
+        <step n="8">Update thumbnail service: getSvgElement → exportToCanvas</step>
+        <step n="9">Update export service: toImage/getSvgElement → exportToCanvas/exportToSvg</step>
+        <step n="10">Update board.tsx auto-save: store.listen() → onChange debounce</step>
+        <step n="11">Replace hand-rolled UI with shadcn/ui components (Button, Dialog, DropdownMenu, Input)</step>
+        <step n="12">Remove tldraw types from src/services/* and src/routes/board.tsx</step>
+        <step n="13">Verify: pnpm build, pnpm test (all pass)</step>
+        <step n="14">Replace all emoji with lucide-react icons across the entire codebase:
+        buttons, toasts, status indicators, theme toggle, console output</step>
+      </steps>
+    </phase>
+
+    <phase n="013" name="Bug fixes">
+      <steps>
+        <step n="1">Fix export dropdown z-index (bug #1): z-20 → z-[1001] or portal</step>
+        <step n="2">Fix board title debounce (bug #2): add useEffect with 750ms timer</step>
+        <step n="3">Verify eraser behavior (bug #3): Excalidraw's native eraser works at segment level.
+        Test: draw a stroke, erase middle portion → only that segment removed.</step>
+        <step n="4">Remove duplicate New Board button (bug #4): delete the top-right header button,
+        keep the dashed-border grid card.</step>
+        <step n="5">Fix gallery card gaps (bug #5): gap-4 → gap-6, add p-0.5 card wrapper</step>
+      </steps>
+    </phase>
+
+    <phase n="014" name="Board appearance: grid patterns + board color">
+      <steps>
+        <step n="1">Add gridPattern and boardColor fields to the snapshot appState type</step>
+        <step n="2">Implement CSS background patterns for dots, lines, cross, and none</step>
+        <step n="3">Wire Excalidraw's theme prop to boardColor (auto-detect luminance for custom colors)</step>
+        <step n="4">Add grid pattern selector + color swatch bar (presets + custom + "+" picker) in board chrome header</step>
+        <step n="5">Implement custom color picker with &lt;input type="color"&gt; and last-4 FIFO persistence per board</step>
+        <step n="6">Ensure patterns and background colors render in exports (PNG/SVG)</step>
+        <step n="7">Default for new boards: dots grid, #ffffff background, empty customColors</step>
+      </steps>
+    </phase>
+
+    <phase n="015" name="UI accessibility: text size scaling">
+      <steps>
+        <step n="1">Add textSizeAtom to src/stores/settings.ts (small/medium/large/xlarge)</step>
+        <step n="2">Add CSS --text-scale custom property + data-text-size attribute on :root</step>
+        <step n="3">Add View dropdown menu with Text Size submenu in board chrome header</step>
+        <step n="4">Persist preference to localStorage, restore on startup</step>
+      </steps>
+    </phase>
+
+    <phase n="016" name="Update tests for Excalidraw API">
+      <steps>
+        <step n="1">Update snapshot-service.test.ts: mock ExcalidrawImperativeAPI instead of Editor</step>
+        <step n="2">Update thumbnail-service.test.ts: mock exportToCanvas instead of getSvgElement</step>
+        <step n="3">Update export-service.test.ts: mock exportToCanvas/exportToSvg</step>
+        <step n="4">Update board.test.tsx: mock &lt;Excalidraw&gt; instead of &lt;Tldraw&gt;</step>
+        <step n="5">All tests must pass with pnpm test</step>
+      </steps>
+    </phase>
+
+    <phase n="017" name="Update specs and plan documentation">
+      <steps>
+        <step n="1">Update specs.xml &lt;stack&gt;: replace tldraw with @excalidraw/excalidraw</step>
+        <step n="2">Update specs.xml &lt;canvas-features&gt;: note eraser is now segment-level</step>
+        <step n="3">Update specs.xml &lt;data-flow&gt;: update auto-save flow for Excalidraw onChange</step>
+        <step n="4">Update plan/toc.md: add phases 012-015</step>
+        <step n="5">Archive specs-v2.xml as completed</step>
+      </steps>
+    </phase>
+
+  </v2-plan>
+
+  <!-- ============================================================ -->
+  <!-- SNAPSHOT FORMAT: Excalidraw                                   -->
+  <!-- ============================================================ -->
+  <snapshot-format>
+
+    <description>
+      Excalidraw scene data is stored as { elements, appState } in Dexie boards.snapshot column.
+      This replaces the opaque TLEditorSnapshot from tldraw.
+    </description>
+
+    <type name="ExcalidrawSnapshot">
+      elements: ExcalidrawElement[]   — all shapes on the canvas
+      appState: Partial&lt;AppState&gt;    — viewport position, zoom, active tool, theme
+    </type>
+
+    <type name="ExcalidrawElement">
+      id: string, type: "rectangle"|"ellipse"|"diamond"|"arrow"|"line"|"draw"|"text"|"image",
+      x, y: number, width, height: number, angle: number,
+      strokeColor: string, backgroundColor: string, fillStyle: "solid"|"hachure"|"cross-hatch",
+      strokeWidth: number, strokeStyle: "solid"|"dashed"|"dotted",
+      roughness: number, opacity: number,
+      groupIds: string[], roundness: { type: number } | null,
+      boundElements: Array&lt;{ id: string, type: "arrow"|"text" }&gt; | null,
+      ...type-specific properties (points for draw/line, text for text, fileId for image, etc.)
+    </type>
+
+    <note>
+      ExcalidrawElement[] is an open, documented format. This is a significant improvement
+      over tldraw's proprietary TLEditorSnapshot — the data is portable and inspectable.
+      Dexie stores this as a plain JSON object in the boards.snapshot column (same column,
+      different shape).
+    </note>
+
+  </snapshot-format>
+
+  <!-- ============================================================ -->
+  <!-- FUTURE / TODO (carried forward from v1 specs)                 -->
+  <!-- ============================================================ -->
+  <future>
+    <item name="vite-plugin-pwa" priority="high">PWA offline support</item>
+    <item name="dark-mode" priority="medium">Excalidraw has first-class dark mode — wire the theme atom to Excalidraw's theme prop</item>
+    <item name="export-pdf" priority="medium">PDF export using jspdf + Excalidraw canvas</item>
+    <item name="fuse.js" priority="medium">Fuzzy search for board gallery</item>
+    <item name="playwright" priority="medium">E2E testing</item>
+    <item name="templates" priority="low">Pre-built board templates as Excalidraw elements</item>
+    <item name="@dnd-kit" priority="low">Drag-to-reorder boards</item>
+    <item name="@tanstack/react-virtual" priority="low">Virtual scrolling for 100+ boards</item>
+    <item name="ruler" priority="low">Custom Excalidraw tool: rotatable ruler with pen snapping</item>
+    <item name="ink-to-shape" priority="low">Gesture-based shape recognition</item>
+    <item name="reactions" priority="low">Emoji reactions on canvas</item>
+  </future>
+
+</specs>

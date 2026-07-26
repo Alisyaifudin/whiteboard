@@ -1,12 +1,7 @@
+// Minimal Cloudflare Worker — assets and SPA fallback are handled automatically
+// via Cloudflare's asset serving and not_found_handling in wrangler.jsonc.
 export default {
-  fetch(request) {
-    const url = new URL(request.url);
-
-    if (url.pathname.startsWith("/api/")) {
-      return Response.json({
-        name: "Cloudflare",
-      });
-    }
-		return new Response(null, { status: 404 });
+  async fetch(_request: Request): Promise<Response> {
+    return new Response(null, { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+};
